@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#090b18">
+<title>KATA Session Generator</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#090b18;color:#f4f4ff;font-family:system-ui,Arial,sans-serif;display:grid;place-items:center;padding:20px}.card{width:min(100%,460px);background:#12162a;border:1px solid #292f50;border-radius:20px;padding:26px;box-shadow:0 20px 70px #0008}.tag{color:#9b8cff;font-size:12px;letter-spacing:2px;font-weight:800}h1{margin:8px 0;font-size:28px}p{color:#aeb5d4;line-height:1.55}.label{display:block;margin:22px 0 8px;color:#cbd0e8}input{width:100%;padding:15px;border-radius:11px;border:1px solid #343b60;background:#090d1e;color:white;font-size:16px}button{width:100%;;padding:15px;margin-top:13px;border:0;border-radius:11px;background:#7665ff;color:white;font-weight:800;font-size:16px}button:disabled{opacity:.5}#result{margin-top:18px;padding:15px;border-radius:12px;background:#0b1022;white-space:pre-wrap;overflow-wrap:anywhere;color:#e9eaff;line-height:1.6}.muted{font-size:12px;color:#858eaf;margin-top:18px}.code{font-size:24px;font-weight:800;letter-spacing:3px;color:#a99dff}.hidden{display:none}
+</style>
+</head>
+<body>
+<main class="card">
+  <div class="tag">KATA PROJECT</div>
+  <h1>Session Generator</h1>
+  <p>Enter your WhatsApp number with country code to generate a linking code.</p>
+  <form id="form">
+    <label class="label" for="phone">WhatsApp number</label>
+    <input id="phone" name="phone" inputmode="numeric" autocomplete="tel" placeholder="Example: 27821234567" minlength="8" maxlength="15" required>
+    <button id="submit" type="submit">Generate pairing code</button>
+  </form>
+  <div id="result" class="hidden" role="status" aria-live="polite"></div>
+  <p class="muted">Only link a WhatsApp account you own. Your Session ID is a private access key. Never share it or post it publicly.</p>
+</main>
+<script>
+const form=document.querySelector('#form');
+const button=document.querySelector('#submit');
+const result=document.querySelector('#result');
+let pollTimer;
+
+function show(message){result.classList.remove('hidden');result.textContent=message;}
+async function pollStatus(requestId){
+  let tries=0;
+  clearInterval(pollTimer);
+  pollTimer=setInterval(async()=>{
+    tries++;
+    try{
+      const response=await fetch(`/api/status/${encodeURIComponent(requestId)}`);
+      const data=await response.json();
+      if(!response.ok) throw new Error(data.error||'Status check failed.');
+      if(data.status==='connected_id_sent'){
+        clearInterval(pollTimer);
+        show('✅ WhatsApp connected! KATA has sent your Session ID to your own WhatsApp DM.');
+      }else if(data.status==='connected_id_send_failed'){
+        clearInterval(pollTimer);
+        show('WhatsApp connected, but the DM could not be sent. Check the server logs before trying again.');
+      }else if(data.status==='logged_out'||data.status==='error'){
+        clearInterval(pollTimer);
+        show('The WhatsApp connection ended. Generate a new pairing code.');
+      }else if(tries>=90){
+        clearInterval(pollTimer);
+        show('Still waiting. If you already linked WhatsApp, wait a little and refresh this page.');
+      }
+    }catch(error){
+      clearInterval(pollTimer);
+      show(error.message);
+    }
+  },2000);
+}
+
+form.addEventListener('submit',async event=>{
+  event.preventDefault();
+  clearInterval(pollTimer);
+  button.disabled=true;
+  button.textContent='Generating…';
+  show('Contacting KATA…');
+  try{
+    const response=await fetch('/api/pair',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({phone:document.querySelector('#phone').value})
+    });
+    const data=await response.json();
+    if(!response.ok) throw new Error(data.error||'Could not generate code.');
+    show(`PAIRING CODE\n\n${data.pairingCode}\n\nOpen WhatsApp → Linked Devices → Link a Device → Link with phone number instead.\n\nEnter the code above. Keep this page open while KATA checks the connection.`);
+    pollStatus(data.requestId);
+  }catch(error){
+    show(error.message);
+  }finally{
+    button.disabled=false;
+    button.textContent='Generate pairing code';
+  }
+});
+</script>
+</body>
+</html>
